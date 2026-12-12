@@ -1,98 +1,89 @@
 package com.sutran.jsoninterceptor
 
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import org.json.JSONObject
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Properties
+import java.util.concurrent.Executors
+import javax.activation.DataHandler
+import javax.mail.Authenticator
+import javax.mail.Message
+import javax.mail.PasswordAuthentication
+import javax.mail.Session
+import javax.mail.Transport
+import javax.mail.internet.InternetAddress
+import javax.mail.internet.MimeBodyPart
+import javax.mail.internet.MimeMessage
+import javax.mail.internet.MimeMultipart
+import javax.mail.util.ByteArrayDataSource
 
 object JsonSender {
-    private val client = OkHttpClient()
-    private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+    private val executor = Executors.newSingleThreadExecutor()
 
-    fun sendToTelegram(
-        botToken: String,
-        chatId: String,
+    fun sendByEmail(
+        fromEmail: String,
+        appPassword: String,
+        toEmail: String,
         sourceUrl: String,
         jsonBody: String,
         onResult: (Boolean, String) -> Unit
     ) {
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val fileName = "captura_$timestamp.json"
-        val caption = "JSON interceptado\nURL: $sourceUrl\nTamaño: ${jsonBody.length} bytes"
-
-        val requestBody = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("chat_id", chatId)
-            .addFormDataPart("caption", caption.take(1000))
-            .addFormDataPart(
-                "document",
-                fileName,
-                jsonBody.toByteArray(Charsets.UTF_8).toRequestBody(JSON_MEDIA)
-            )
-            .build()
-
-        val request = Request.Builder()
-            .url("https://api.telegram.org/bot$botToken/sendDocument")
-            .post(requestBody)
-            .build()
-
-        client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                onResult(false, "Telegram error: ${e.message}")
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    if (it.isSuccessful) {
-                        onResult(true, "Enviado a Telegram ($fileName)")
-                    } else {
-                        onResult(false, "Telegram HTTP ${it.code}")
-                    }
+        executor.execute {
+            try {
+                val props = Properties().apply {
+                    put("mail.smtp.auth", "true")
+                    put("mail.smtp.starttls.enable", "true")
+                    put("mail.smtp.host", "smtp.gmail.com")
+                    put("mail.smtp.port", "587")
+                    put("mail.smtp.connectiontimeout", "15000")
+                    put("mail.smtp.timeout", "15000")
                 }
-            }
-        })
-    }
 
-    fun sendToWebhook(
-        webhookUrl: String,
-        sourceUrl: String,
-        jsonBody: String,
-        onResult: (Boolean, String) -> Unit
-    ) {
-        val envelope = JSONObject().apply {
-            put("sourceUrl", sourceUrl)
-            put("capturedAt", System.currentTimeMillis())
-            put("rawJson", jsonBody)
+                val session = Session.getInstance(props, object : Authenticator() {
+                    override fun getPasswordAuthentication(): PasswordAuthentication {
+                        return PasswordAuthentication(fromEmail, appPassword)
+                    }
+                })
+
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val fileName = "sutran_alerts_$timestamp.json"
+                val target = toEmail.ifBlank { fromEmail }
+
+                val message = MimeMessage(session).apply {
+                    setFrom(InternetAddress(fromEmail))
+                    setRecipients(Message.RecipientType.TO, InternetAddress.parse(target))
+                    subject = "Sutran JSON capturado ($timestamp)"
+                }
+
+                val textPart = MimeBodyPart().apply {
+                    setText(
+                        "JSON interceptado automáticamente.\n\n" +
+                            "URL: $sourceUrl\n" +
+                            "Tamaño: ${jsonBody.length} bytes\n" +
+                            "Archivo adjunto: $fileName"
+                    )
+                }
+
+                val attachmentPart = MimeBodyPart().apply {
+                    val dataSource = ByteArrayDataSource(
+                        jsonBody.toByteArray(Charsets.UTF_8),
+                        "application/json"
+                    )
+                    dataHandler = DataHandler(dataSource)
+                    this.fileName = fileName
+                }
+
+                val multipart = MimeMultipart().apply {
+                    addBodyPart(textPart)
+                    addBodyPart(attachmentPart)
+                }
+
+                message.setContent(multipart)
+                Transport.send(message)
+                onResult(true, "Correo enviado a $target ($fileName)")
+            } catch (e: Exception) {
+                onResult(false, "Error al enviar correo: ${e.message}")
+            }
         }
-
-        val request = Request.Builder()
-            .url(webhookUrl)
-            .post(envelope.toString().toRequestBody(JSON_MEDIA))
-            .build()
-
-        client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                onResult(false, "Webhook error: ${e.message}")
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    if (it.isSuccessful) {
-                        onResult(true, "Enviado a Webhook (HTTP ${it.code})")
-                    } else {
-                        onResult(false, "Webhook HTTP ${it.code}")
-                    }
-                }
-            }
-        })
     }
 }

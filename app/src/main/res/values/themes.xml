@@ -1,9 +1,12 @@
 <resources>
-    <style name="Theme.SutranJsonInterceptor" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.SutranJsonInterceptor" parent="Theme.MaterialComponents.Light.NoActionBar">
         <item name="colorPrimary">#1565C0</item>
         <item name="colorPrimaryVariant">#0D47A1</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#00897B</item>
+        <item name="colorSecondary">#00695C</item>
         <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:textColorPrimary">#111827</item>
+        <item name="android:textColorSecondary">#374151</item>
     </style>
 </resources>

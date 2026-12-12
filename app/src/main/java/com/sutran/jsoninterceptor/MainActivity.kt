@@ -30,9 +30,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var panelSettings: LinearLayout
     private lateinit var cbAutoSend: CheckBox
     private lateinit var etUrlFilter: EditText
-    private lateinit var etTelegramToken: EditText
-    private lateinit var etTelegramChatId: EditText
-    private lateinit var etWebhookUrl: EditText
+    private lateinit var etEmailFrom: EditText
+    private lateinit var etEmailPass: EditText
+    private lateinit var etEmailTo: EditText
     private lateinit var btnSaveSettings: Button
     private lateinit var tvStatus: TextView
     private lateinit var btnSendLast: Button
@@ -68,9 +68,9 @@ class MainActivity : AppCompatActivity() {
         panelSettings = findViewById(R.id.panelSettings)
         cbAutoSend = findViewById(R.id.cbAutoSend)
         etUrlFilter = findViewById(R.id.etUrlFilter)
-        etTelegramToken = findViewById(R.id.etTelegramToken)
-        etTelegramChatId = findViewById(R.id.etTelegramChatId)
-        etWebhookUrl = findViewById(R.id.etWebhookUrl)
+        etEmailFrom = findViewById(R.id.etEmailFrom)
+        etEmailPass = findViewById(R.id.etEmailPass)
+        etEmailTo = findViewById(R.id.etEmailTo)
         btnSaveSettings = findViewById(R.id.btnSaveSettings)
         tvStatus = findViewById(R.id.tvStatus)
         btnSendLast = findViewById(R.id.btnSendLast)
@@ -83,9 +83,9 @@ class MainActivity : AppCompatActivity() {
         etUrl.setText(prefs.getString("url", DEFAULT_URL))
         cbAutoSend.isChecked = prefs.getBoolean("auto_send", true)
         etUrlFilter.setText(prefs.getString("url_filter", DEFAULT_URL_FILTER))
-        etTelegramToken.setText(prefs.getString("tg_token", ""))
-        etTelegramChatId.setText(prefs.getString("tg_chat_id", ""))
-        etWebhookUrl.setText(prefs.getString("webhook_url", ""))
+        etEmailFrom.setText(prefs.getString("email_from", ""))
+        etEmailPass.setText(prefs.getString("email_pass", ""))
+        etEmailTo.setText(prefs.getString("email_to", ""))
     }
 
     private fun saveSettings() {
@@ -93,12 +93,12 @@ class MainActivity : AppCompatActivity() {
             .putString("url", etUrl.text.toString().trim())
             .putBoolean("auto_send", cbAutoSend.isChecked)
             .putString("url_filter", etUrlFilter.text.toString().trim())
-            .putString("tg_token", etTelegramToken.text.toString().trim())
-            .putString("tg_chat_id", etTelegramChatId.text.toString().trim())
-            .putString("webhook_url", etWebhookUrl.text.toString().trim())
+            .putString("email_from", etEmailFrom.text.toString().trim())
+            .putString("email_pass", etEmailPass.text.toString().trim())
+            .putString("email_to", etEmailTo.text.toString().trim())
             .apply()
         updateJsFilter()
-        Toast.makeText(this, "Configuración guardada", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Configuración de correo guardada", Toast.LENGTH_SHORT).show()
         panelSettings.visibility = View.GONE
     }
 
@@ -168,25 +168,23 @@ class MainActivity : AppCompatActivity() {
             lastUrl = null
             lastJson = null
             tvStatus.text = "JSON capturados: 0"
-            tvLog.text = "Registro limpiado. Esperando respuestas JSON..."
+            tvLog.text = "Registro limpiado. Esperando JSON..."
         }
     }
 
     private fun dispatchJson(sourceUrl: String, jsonBody: String) {
-        val tgToken = prefs.getString("tg_token", "")?.trim().orEmpty()
-        val tgChatId = prefs.getString("tg_chat_id", "")?.trim().orEmpty()
-        val webhookUrl = prefs.getString("webhook_url", "")?.trim().orEmpty()
+        val from = prefs.getString("email_from", "")?.trim().orEmpty()
+        val pass = prefs.getString("email_pass", "")?.trim().orEmpty()
+        val to = prefs.getString("email_to", "")?.trim().orEmpty()
 
-        if (tgToken.isNotEmpty() && tgChatId.isNotEmpty()) {
-            JsonSender.sendToTelegram(tgToken, tgChatId, sourceUrl, jsonBody) { _, msg ->
-                runOnUiThread { appendLog("-> $msg") }
-            }
+        if (from.isEmpty() || pass.isEmpty()) {
+            appendLog("Configura tu correo Gmail y Contraseña de aplicación en el botón 'Correo'.")
+            return
         }
 
-        if (webhookUrl.isNotEmpty()) {
-            JsonSender.sendToWebhook(webhookUrl, sourceUrl, jsonBody) { _, msg ->
-                runOnUiThread { appendLog("-> $msg") }
-            }
+        appendLog("Enviando JSON por correo...")
+        JsonSender.sendByEmail(from, pass, to, sourceUrl, jsonBody) { _, msg ->
+            runOnUiThread { appendLog("-> $msg") }
         }
     }
 
@@ -206,7 +204,7 @@ class MainActivity : AppCompatActivity() {
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val current = tvLog.text.toString()
         val updated = "[$time] $line\n\n$current"
-        tvLog.text = updated.take(15000)
+        tvLog.text = updated.take(10000)
     }
 
     inner class AndroidBridge {
@@ -217,8 +215,8 @@ class MainActivity : AppCompatActivity() {
                 lastUrl = url
                 lastJson = body
                 tvStatus.text = "JSON capturados: $capturedCount"
-                val preview = body.replace("\n", " ").take(280)
-                appendLog("CAPTURA #$capturedCount\nURL: $url\nJSON (${body.length} bytes): $preview...")
+                val preview = body.replace("\n", " ").take(240)
+                appendLog("CAPTURA #$capturedCount\nURL: $url\nTamaño: ${body.length} bytes\nVista previa: $preview...")
 
                 if (cbAutoSend.isChecked) {
                     dispatchJson(url, body)
