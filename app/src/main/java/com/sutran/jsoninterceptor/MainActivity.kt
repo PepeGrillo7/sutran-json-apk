@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSettings: Button
     private lateinit var panelSettings: LinearLayout
     private lateinit var cbAutoSend: CheckBox
+    private lateinit var etUrlFilter: EditText
     private lateinit var etTelegramToken: EditText
     private lateinit var etTelegramChatId: EditText
     private lateinit var etWebhookUrl: EditText
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         btnSettings = findViewById(R.id.btnSettings)
         panelSettings = findViewById(R.id.panelSettings)
         cbAutoSend = findViewById(R.id.cbAutoSend)
+        etUrlFilter = findViewById(R.id.etUrlFilter)
         etTelegramToken = findViewById(R.id.etTelegramToken)
         etTelegramChatId = findViewById(R.id.etTelegramChatId)
         etWebhookUrl = findViewById(R.id.etWebhookUrl)
@@ -80,6 +82,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadSavedSettings() {
         etUrl.setText(prefs.getString("url", DEFAULT_URL))
         cbAutoSend.isChecked = prefs.getBoolean("auto_send", true)
+        etUrlFilter.setText(prefs.getString("url_filter", DEFAULT_URL_FILTER))
         etTelegramToken.setText(prefs.getString("tg_token", ""))
         etTelegramChatId.setText(prefs.getString("tg_chat_id", ""))
         etWebhookUrl.setText(prefs.getString("webhook_url", ""))
@@ -89,10 +92,12 @@ class MainActivity : AppCompatActivity() {
         prefs.edit()
             .putString("url", etUrl.text.toString().trim())
             .putBoolean("auto_send", cbAutoSend.isChecked)
+            .putString("url_filter", etUrlFilter.text.toString().trim())
             .putString("tg_token", etTelegramToken.text.toString().trim())
             .putString("tg_chat_id", etTelegramChatId.text.toString().trim())
             .putString("webhook_url", etWebhookUrl.text.toString().trim())
             .apply()
+        updateJsFilter()
         Toast.makeText(this, "Configuración guardada", Toast.LENGTH_SHORT).show()
         panelSettings.visibility = View.GONE
     }
@@ -120,12 +125,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                view?.evaluateJavascript(INTERCEPTOR_JS, null)
+                view?.evaluateJavascript(buildInterceptorJs(), null)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                view?.evaluateJavascript(INTERCEPTOR_JS, null)
+                view?.evaluateJavascript(buildInterceptorJs(), null)
             }
         }
     }
@@ -185,6 +190,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateJsFilter() {
+        val filter = prefs.getString("url_filter", DEFAULT_URL_FILTER)?.trim().orEmpty()
+        val escaped = filter.replace("\\", "\\\\").replace("'", "\\'")
+        webView.evaluateJavascript("window.__jsonUrlFilter = '$escaped';", null)
+    }
+
+    private fun buildInterceptorJs(): String {
+        val filter = prefs.getString("url_filter", DEFAULT_URL_FILTER)?.trim().orEmpty()
+        val escaped = filter.replace("\\", "\\\\").replace("'", "\\'")
+        return "window.__jsonUrlFilter = '$escaped';\n$INTERCEPTOR_JS"
+    }
+
     private fun appendLog(line: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val current = tvLog.text.toString()
@@ -212,11 +229,18 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val DEFAULT_URL = "https://alertasviales.sutran.gob.pe/"
+        private const val DEFAULT_URL_FILTER = "/public/alerts"
 
         private val INTERCEPTOR_JS = """
             (function() {
                 if (window.__jsonInterceptorInstalled) return;
                 window.__jsonInterceptorInstalled = true;
+
+                function matchesFilter(url) {
+                    var f = (window.__jsonUrlFilter || '').trim().toLowerCase();
+                    if (!f) return true;
+                    return String(url || '').toLowerCase().indexOf(f) !== -1;
+                }
 
                 function isLikelyJson(contentType, text) {
                     if (!text) return false;
@@ -236,7 +260,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                 }
 
-                // Interceptar fetch()
+                // Interceptar fetch() — ignora URLs fuera del filtro antes de leer el body
                 var origFetch = window.fetch;
                 if (origFetch) {
                     window.fetch = function() {
@@ -245,10 +269,12 @@ class MainActivity : AppCompatActivity() {
                             : (arguments[0] && arguments[0].url) ? arguments[0].url : '';
                         return origFetch.apply(this, arguments).then(function(response) {
                             try {
+                                var finalUrl = response.url || reqUrl;
+                                if (!matchesFilter(finalUrl)) return response;
                                 var ct = response.headers ? (response.headers.get('content-type') || '') : '';
                                 response.clone().text().then(function(text) {
                                     if (isLikelyJson(ct, text)) {
-                                        notifyAndroid(response.url || reqUrl, text);
+                                        notifyAndroid(finalUrl, text);
                                     }
                                 }).catch(function() {});
                             } catch (e) {}
@@ -257,7 +283,7 @@ class MainActivity : AppCompatActivity() {
                     };
                 }
 
-                // Interceptar XMLHttpRequest
+                // Interceptar XMLHttpRequest — ignora URLs fuera del filtro antes de leer responseText
                 var origOpen = XMLHttpRequest.prototype.open;
                 var origSend = XMLHttpRequest.prototype.send;
 
@@ -269,10 +295,12 @@ class MainActivity : AppCompatActivity() {
                 XMLHttpRequest.prototype.send = function() {
                     this.addEventListener('load', function() {
                         try {
+                            var finalUrl = this.responseURL || this.__interceptedUrl;
+                            if (!matchesFilter(finalUrl)) return;
                             var ct = this.getResponseHeader('content-type') || '';
                             var text = this.responseText;
                             if (isLikelyJson(ct, text)) {
-                                notifyAndroid(this.responseURL || this.__interceptedUrl, text);
+                                notifyAndroid(finalUrl, text);
                             }
                         } catch (e) {}
                     });

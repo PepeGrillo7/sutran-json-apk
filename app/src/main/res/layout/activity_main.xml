@@ -61,6 +61,14 @@
             android:checked="true" />
 
         <EditText
+            android:id="@+id/etUrlFilter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Filtro URL (ej: /public/alerts — vacío = todos)"
+            android:inputType="text"
+            android:textSize="13sp" />
+
+        <EditText
             android:id="@+id/etTelegramToken"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
