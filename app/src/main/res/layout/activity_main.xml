@@ -45,11 +45,11 @@
             android:layout_marginStart="4dp"
             android:backgroundTint="#00695C"
             android:textColor="#FFFFFF"
-            android:text="Correo"
+            android:text="Config"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Panel de configuración de correo (alto contraste) -->
+    <!-- Panel de configuración simple (alto contraste) -->
     <LinearLayout
         android:id="@+id/panelSettings"
         android:layout_width="match_parent"
@@ -59,52 +59,16 @@
         android:background="#F3F4F6"
         android:visibility="gone">
 
-        <CheckBox
-            android:id="@+id/cbAutoSend"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Enviar automáticamente por correo"
-            android:textColor="#111827"
-            android:textStyle="bold"
-            android:checked="true" />
-
         <EditText
             android:id="@+id/etUrlFilter"
             android:layout_width="match_parent"
             android:layout_height="42dp"
-            android:layout_marginTop="6dp"
             android:background="#FFFFFF"
             android:paddingHorizontal="10dp"
             android:textColor="#111827"
             android:textColorHint="#6B7280"
             android:hint="Filtro URL (ej: /public/alerts)"
             android:inputType="text"
-            android:textSize="13sp" />
-
-        <EditText
-            android:id="@+id/etEmailFrom"
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginTop="6dp"
-            android:background="#FFFFFF"
-            android:paddingHorizontal="10dp"
-            android:textColor="#111827"
-            android:textColorHint="#6B7280"
-            android:hint="Tu correo Gmail (remitente)"
-            android:inputType="textEmailAddress"
-            android:textSize="13sp" />
-
-        <EditText
-            android:id="@+id/etEmailPass"
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginTop="6dp"
-            android:background="#FFFFFF"
-            android:paddingHorizontal="10dp"
-            android:textColor="#111827"
-            android:textColorHint="#6B7280"
-            android:hint="Contraseña de aplicación de Google"
-            android:inputType="textPassword"
             android:textSize="13sp" />
 
         <EditText
@@ -116,7 +80,7 @@
             android:paddingHorizontal="10dp"
             android:textColor="#111827"
             android:textColorHint="#6B7280"
-            android:hint="Correo destino (vacío = mismo remitente)"
+            android:hint="Correo destino (opcional, para prellenar Gmail)"
             android:inputType="textEmailAddress"
             android:textSize="13sp" />
 
@@ -127,15 +91,15 @@
             android:layout_marginTop="8dp"
             android:backgroundTint="#1565C0"
             android:textColor="#FFFFFF"
-            android:text="Guardar configuración" />
+            android:text="Guardar" />
     </LinearLayout>
 
-    <!-- Barra de estado y acciones -->
+    <!-- Barra de estado y acciones rápidas -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
+        android:paddingHorizontal="8dp"
         android:paddingVertical="6dp"
         android:background="#E5E7EB"
         android:gravity="center_vertical">
@@ -145,18 +109,28 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="JSON capturados: 0"
+            android:text="Capturas: 0"
             android:textColor="#111827"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <Button
-            android:id="@+id/btnSendLast"
+            android:id="@+id/btnCopy"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
+            android:backgroundTint="#00695C"
+            android:textColor="#FFFFFF"
+            android:text="Copiar JSON"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnShare"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
             android:backgroundTint="#1565C0"
             android:textColor="#FFFFFF"
-            android:text="Enviar último"
+            android:text="Enviar .json"
             android:textSize="11sp" />
 
         <Button
@@ -170,20 +144,20 @@
             android:textSize="11sp" />
     </LinearLayout>
 
-    <!-- WebView donde carga la página real -->
+    <!-- WebView oculto en segundo plano (sin mostrar el mapa) -->
     <WebView
         android:id="@+id/webView"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1.2" />
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:visibility="invisible" />
 
-    <!-- Registro legible (fondo claro, texto oscuro) -->
+    <!-- Pantalla completa para ver y copiar el JSON (fondo claro, texto oscuro) -->
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="0.8"
+        android:layout_weight="1"
         android:background="#F9FAFB"
-        android:padding="10dp">
+        android:padding="12dp">
 
         <TextView
             android:id="@+id/tvLog"
@@ -193,6 +167,7 @@
             android:text="Esperando JSON de /public/alerts..."
             android:textColor="#111827"
             android:textSize="12sp"
+            android:textIsSelectable="true"
             android:lineSpacingExtra="3dp" />
     </ScrollView>
 </LinearLayout>

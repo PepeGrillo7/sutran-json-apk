@@ -1,7 +1,10 @@
 package com.sutran.jsoninterceptor
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
@@ -12,12 +15,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,14 +32,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLoad: Button
     private lateinit var btnSettings: Button
     private lateinit var panelSettings: LinearLayout
-    private lateinit var cbAutoSend: CheckBox
     private lateinit var etUrlFilter: EditText
-    private lateinit var etEmailFrom: EditText
-    private lateinit var etEmailPass: EditText
     private lateinit var etEmailTo: EditText
     private lateinit var btnSaveSettings: Button
     private lateinit var tvStatus: TextView
-    private lateinit var btnSendLast: Button
+    private lateinit var btnCopy: Button
+    private lateinit var btnShare: Button
     private lateinit var btnClear: Button
     private lateinit var webView: WebView
     private lateinit var tvLog: TextView
@@ -66,14 +68,12 @@ class MainActivity : AppCompatActivity() {
         btnLoad = findViewById(R.id.btnLoad)
         btnSettings = findViewById(R.id.btnSettings)
         panelSettings = findViewById(R.id.panelSettings)
-        cbAutoSend = findViewById(R.id.cbAutoSend)
         etUrlFilter = findViewById(R.id.etUrlFilter)
-        etEmailFrom = findViewById(R.id.etEmailFrom)
-        etEmailPass = findViewById(R.id.etEmailPass)
         etEmailTo = findViewById(R.id.etEmailTo)
         btnSaveSettings = findViewById(R.id.btnSaveSettings)
         tvStatus = findViewById(R.id.tvStatus)
-        btnSendLast = findViewById(R.id.btnSendLast)
+        btnCopy = findViewById(R.id.btnCopy)
+        btnShare = findViewById(R.id.btnShare)
         btnClear = findViewById(R.id.btnClear)
         webView = findViewById(R.id.webView)
         tvLog = findViewById(R.id.tvLog)
@@ -81,24 +81,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadSavedSettings() {
         etUrl.setText(prefs.getString("url", DEFAULT_URL))
-        cbAutoSend.isChecked = prefs.getBoolean("auto_send", true)
         etUrlFilter.setText(prefs.getString("url_filter", DEFAULT_URL_FILTER))
-        etEmailFrom.setText(prefs.getString("email_from", ""))
-        etEmailPass.setText(prefs.getString("email_pass", ""))
         etEmailTo.setText(prefs.getString("email_to", ""))
     }
 
     private fun saveSettings() {
         prefs.edit()
             .putString("url", etUrl.text.toString().trim())
-            .putBoolean("auto_send", cbAutoSend.isChecked)
             .putString("url_filter", etUrlFilter.text.toString().trim())
-            .putString("email_from", etEmailFrom.text.toString().trim())
-            .putString("email_pass", etEmailPass.text.toString().trim())
             .putString("email_to", etEmailTo.text.toString().trim())
             .apply()
         updateJsFilter()
-        Toast.makeText(this, "Configuración de correo guardada", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Configuración guardada", Toast.LENGTH_SHORT).show()
         panelSettings.visibility = View.GONE
     }
 
@@ -108,6 +102,8 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
+            loadsImagesAutomatically = false
+            blockNetworkImage = true
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             userAgentString =
                 "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -153,11 +149,22 @@ class MainActivity : AppCompatActivity() {
 
         btnSaveSettings.setOnClickListener { saveSettings() }
 
-        btnSendLast.setOnClickListener {
+        btnCopy.setOnClickListener {
+            val body = lastJson
+            if (body != null) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Sutran JSON", body))
+                Toast.makeText(this, "JSON copiado (${body.length} bytes)", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Aún no hay JSON capturado", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnShare.setOnClickListener {
             val url = lastUrl
             val body = lastJson
             if (url != null && body != null) {
-                dispatchJson(url, body)
+                shareJsonFile(url, body)
             } else {
                 Toast.makeText(this, "Aún no hay JSON capturado", Toast.LENGTH_SHORT).show()
             }
@@ -167,24 +174,36 @@ class MainActivity : AppCompatActivity() {
             capturedCount = 0
             lastUrl = null
             lastJson = null
-            tvStatus.text = "JSON capturados: 0"
+            tvStatus.text = "Capturas: 0"
             tvLog.text = "Registro limpiado. Esperando JSON..."
         }
     }
 
-    private fun dispatchJson(sourceUrl: String, jsonBody: String) {
-        val from = prefs.getString("email_from", "")?.trim().orEmpty()
-        val pass = prefs.getString("email_pass", "")?.trim().orEmpty()
-        val to = prefs.getString("email_to", "")?.trim().orEmpty()
+    private fun shareJsonFile(sourceUrl: String, jsonBody: String) {
+        try {
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val file = File(cacheDir, "sutran_alerts_$timestamp.json")
+            file.writeText(jsonBody, Charsets.UTF_8)
 
-        if (from.isEmpty() || pass.isEmpty()) {
-            appendLog("Configura tu correo Gmail y Contraseña de aplicación en el botón 'Correo'.")
-            return
-        }
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val to = prefs.getString("email_to", "")?.trim().orEmpty()
 
-        appendLog("Enviando JSON por correo...")
-        JsonSender.sendByEmail(from, pass, to, sourceUrl, jsonBody) { _, msg ->
-            runOnUiThread { appendLog("-> $msg") }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                if (to.isNotEmpty()) {
+                    putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                }
+                putExtra(Intent.EXTRA_SUBJECT, "Sutran JSON ($timestamp)")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "JSON interceptado de $sourceUrl (${jsonBody.length} bytes)."
+                )
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Enviar JSON por correo o app"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error al compartir: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -214,13 +233,9 @@ class MainActivity : AppCompatActivity() {
                 capturedCount++
                 lastUrl = url
                 lastJson = body
-                tvStatus.text = "JSON capturados: $capturedCount"
-                val preview = body.replace("\n", " ").take(240)
+                tvStatus.text = "Capturas: $capturedCount"
+                val preview = body.replace("\n", " ").take(260)
                 appendLog("CAPTURA #$capturedCount\nURL: $url\nTamaño: ${body.length} bytes\nVista previa: $preview...")
-
-                if (cbAutoSend.isChecked) {
-                    dispatchJson(url, body)
-                }
             }
         }
     }
@@ -258,7 +273,6 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                 }
 
-                // Interceptar fetch() — ignora URLs fuera del filtro antes de leer el body
                 var origFetch = window.fetch;
                 if (origFetch) {
                     window.fetch = function() {
@@ -281,7 +295,6 @@ class MainActivity : AppCompatActivity() {
                     };
                 }
 
-                // Interceptar XMLHttpRequest — ignora URLs fuera del filtro antes de leer responseText
                 var origOpen = XMLHttpRequest.prototype.open;
                 var origSend = XMLHttpRequest.prototype.send;
 
